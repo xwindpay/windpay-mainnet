@@ -1,0 +1,67 @@
+{
+  "config": {
+    "chainId": 5552020,
+    "homesteadBlock": 0,
+    "eip150Block": 0,
+    "eip155Block": 0,
+    "eip158Block": 0,
+    "byzantiumBlock": 0,
+    "constantinopleBlock": 0,
+    "petersburgBlock": 0,
+    "istanbulBlock": 0,
+    "berlinBlock": 0,
+    "londonBlock": 0,
+    "clique": {
+      "period": 5,
+      "epoch": 30000
+    },
+    "parlia": {},
+    "windpayForkBlock": 817034,
+    "windpayBurnLockBlock": 1174000,
+    "windpayForkValidators": [
+      "0xC1d9dF630978bd87B2108A9E4Be5552699bFB4aa",
+      "0x5Ec260268BE747f91284986880aE1bF0f3425219",
+      "0x77B9D1814083e874DFfe48DdB349e6d06D5C3cb5"
+    ],
+    "ramanujanBlock": 817034,
+    "nielsBlock": 817034,
+    "mirrorSyncBlock": 817034,
+    "brunoBlock": 817034,
+    "eulerBlock": 817034,
+    "gibbsBlock": 817034,
+    "nanoBlock": 817034,
+    "moranBlock": 817034,
+    "planckBlock": 817034,
+    "lubanBlock": 817034,
+    "platoBlock": 817034,
+    "hertzBlock": 817034,
+    "hertzfixBlock": 817034,
+    "shanghaiTime": 1792455216,
+    "keplerTime": 1792455216,
+    "feynmanTime": 1792455216,
+    "feynmanFixTime": 1792455216,
+    "muirGlacierBlock": 0,
+    "windpayWNSGuardBlock": 2206776,
+    "windpayBlocklistBlock": 2270000,
+    "windpayPQBlock": 2428500,
+    "windpayPQLockBlock": 2428500,
+    "windpayFreezeV2Block": 2463500,
+    "windpayFreezeV2Contract": "0x2c59A3DE63F5FCef1D4BD395F56a6d548D704d1c"
+  },
+  "nonce": "0x0",
+  "timestamp": "0x0",
+  "extraData": "0x0000000000000000000000000000000000000000000000000000000000000000affef53995c802d23b844362231e6fbbb92e85150000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+  "gasLimit": "0x1c9c380",
+  "difficulty": "0x1",
+  "mixHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+  "coinbase": "0x0000000000000000000000000000000000000000",
+  "baseFeePerGas": "0x454b7a44c31",
+  "alloc": {
+    "f7482e361625c63e62ea573693ccfd7538ae6aeb": {
+      "balance": "221000000000000000000000000"
+    }
+  },
+  "number": "0x0",
+  "gasUsed": "0x0",
+  "parentHash": "0x0000000000000000000000000000000000000000000000000000000000000000"
+}

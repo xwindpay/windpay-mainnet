@@ -1,0 +1,45 @@
+# Optional: run a Windpay mainnet node with Docker Compose.
+#
+#   docker compose up -d --build
+#
+# Add a peer enode to config/config.toml first (see "Peering" in README.md),
+# or the node starts with 0 peers and stays at block 0.
+
+services:
+  windpay:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      - WINDPAY_WNS_GUARD_CONTRACT=0xf7a1902B181239C8Cf973ed487c8d33D3Fb4B1C3
+      - WINDPAY_WNS_EMERGENCY=0x8e224b9634F6C1e6BE85eaf1904Be7840291e077
+      - WINDPAY_PERMISSIONING_CONTRACT=0xE331898d7658B248be8BdCA7c52FE70515aAEA20
+    command:
+      - --networkid=5552020
+      - --syncmode=snap
+      - --http
+      - --http.addr=0.0.0.0
+      - --http.port=8545
+      - --http.api=eth,net,web3,parlia,txpool
+      - --http.vhosts=*
+      - --miner.gasprice=476190476191
+      - --txpool.pricelimit=476190476191
+    ports:
+      # RPC only on this machine. Do not publish it to the internet.
+      - "127.0.0.1:8545:8545"
+      # Peer-to-peer.
+      - "30303:30303"
+      - "30303:30303/udp"
+    healthcheck:
+      test: ["CMD", "geth", "attach", "--exec", "eth.blockNumber", "/data/geth.ipc"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    volumes:
+      - data:/data
+      - ./config:/windpay/config:ro
+
+volumes:
+  data:

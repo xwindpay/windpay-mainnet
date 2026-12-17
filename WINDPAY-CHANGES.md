@@ -1,0 +1,257 @@
+# Windpay changes to this node source
+
+Forked from bnb-chain/bsc at commit `c5533ab5b7244dc474add10740834417a2c605d7`
+(2026-08-13). GPL-3.0 requires a modified version to state what was changed.
+This file is that statement.
+
+## 1. BreatheBlockInterval — params/protocol_params.go
+
+    BreatheBlockInterval uint64 = 24 * 3600     (unchanged in this mainnet source)
+
+The testnet client shortens this to 10 minutes so validator-set updates can be
+observed quickly. Mainnet keeps upstream's 1 day. Never build a mainnet node from
+the testnet source.
+
+## 2. cmd/blsproof — new command
+
+Produces a BLS proof-of-possession for a validator's vote address in the form
+`StakeHub.createValidator` expects.
+
+## 3. BSC/BNB renamed to Windpay/WIND
+
+The chain is Windpay, so the source says Windpay. BSC/BNB identifiers were
+renamed to Windpay/WIND, except the ones listed under "What was deliberately NOT
+renamed" below.
+
+### Files and directories renamed
+
+    eth/protocols/bsc/                      -> eth/protocols/windpay/
+    eth/handler_bsc.go                      -> eth/handler_windpay.go
+    eth/handler_bsc_test.go                 -> eth/handler_windpay_test.go
+    core/filtermaps/checkpoints_bsc_mainnet.json -> checkpoints_windpay_mainnet.json
+    core/filtermaps/checkpoints_bsc_chapel.json  -> checkpoints_windpay_chapel.json
+
+### Deleted
+
+    tests/truffle/   the whole directory
+
+    CHANGELOG.md    BNB Chain's own release history, not this project's.
+
+## 4. Account freezing — core/permissioning, core/state_transition.go, core/txpool
+
+A frozen address cannot **send** transactions. Sending **to** it stays valid, so
+freezing a contract never takes it off the chain for its other users.
+
+      + core/permissioning/permissioning.go          storage reader for the freeze list
+      + core/permissioning/permissioning_test.go
+      + core/permissioning/permissioning_owner_test.go
+      + core/blocklist_consensus_test.go
+        core/state_transition.go                     preCheck(): the consensus rule
+        core/txpool/legacypool/legacypool.go         validateTx(): the same check in the pool
+        core/error.go                                ErrAccountBlocked
+        params/config.go                             windpayBlocklistBlock
+
+Until `windpayBlocklistBlock` this was transaction-pool policy only. From that
+block it is a consensus rule: a block containing a transaction from a frozen
+sender is invalid. The pool and the state transition call the same function.
+The state transition passes the block's own timestamp; the pool passes the
+timestamp of the current head block. Near the end of a temporary freeze the pool
+can therefore refuse a transaction for one block longer than a new block would.
+
+The node reads the contract's storage slots directly, not through an EVM call.
+The answer then depends only on the state root. The contract owner is always
+allowed to send, so the transaction that lifts a freeze can never itself be
+blocked. The rule fails open: with no contract configured or no state, nothing is
+frozen. The v1 address comes from `WINDPAY_PERMISSIONING_CONTRACT`.
+
+### 4a. Freeze v2 — core/permissioning/freezev2.go (mainnet only)
+
+      + core/permissioning/freezev2.go
+      + core/permissioning/freezev2_diff_test.go     runs the real contract bytecode
+      + core/permissioning/testdata/WindPayAccountFreeze.json
+      + core/freezev2_consensus_test.go
+        params/config.go                             windpayFreezeV2Block, windpayFreezeV2Contract
+
+From `windpayFreezeV2Block` (2,463,500) the rule reads the WindPayAccountFreeze
+contract named in genesis (`windpayFreezeV2Contract`,
+`0x2c59A3DE63F5FCef1D4BD395F56a6d548D704d1c`) and ignores v1. The address lives in
+genesis, not in the environment, because it is a consensus parameter.
+
+`IsBlockedV2` mirrors the contract's own `isBlocked(address)`. The owner, the
+pending owner, admins, whitelisted addresses, the zero address and the contract
+itself are never frozen. A temporary freeze ends at its `until` timestamp, and
+`type(uint64).max` means permanent. Unlike v1, `pause` does not release anyone.
+The differential test deploys the verified contract in the node's own EVM and
+checks that the node and the contract agree in every state the test drives.
+
+## 5. Fee burn lock — core/systemcontracts/windpay_burnlock.go
+
+      + core/systemcontracts/windpay_burnlock.go
+      + core/systemcontracts/windpay_burnlock_code.hex
+        core/systemcontracts/upgrade.go
+        params/config.go                             windpayBurnLockBlock
+
+At `windpayBurnLockBlock` the ValidatorSet system contract (`0x…1000`) is
+replaced with a build whose fee split is constant: **50 % of every transaction
+fee is burned to `0x…dEaD` and 50 % goes to the sealing validator**. The
+SystemReward share is 0. `updateParam` no longer accepts `burnRatio`,
+`systemRewardBaseRatio` or `systemRewardAntiMEVRatio`; each reverts with
+`unknown param`. Governance therefore cannot change the split. Only the code
+changes, so storage keeps its layout.
+
+## 6. Name requirement for senders — core/wnsguard
+
+      + core/wnsguard/wnsguard.go
+        core/state_transition.go                     preCheck(): the consensus rule
+        core/txpool/legacypool/legacypool.go         the same check in the pool
+        core/error.go                                ErrWNSNameNotActive
+        params/config.go                             windpayWNSGuardBlock
+
+From `windpayWNSGuardBlock` a transaction is valid only if its sender:
+
+- is on the WNSGuardState exemption list (validators, system and service wallets), or
+- holds an active name that is not past its expiry plus the grace period, or
+- is sending the transaction **to the name registrar**, so that a new wallet can
+  register its first name.
+
+A nameless sender cannot create a contract. The check sits inside
+`!SkipTransactionChecks`, so `eth_call` and `eth_estimateGas` are unaffected.
+The rule reads WNSGuardState storage directly (`WINDPAY_WNS_GUARD_CONTRACT`).
+`WINDPAY_WNS_EMERGENCY` names one address that is always allowed, so the switch
+that disables the rule can never be locked behind it. Every node must carry the
+same two values.
+
+## 7. ML-DSA post-quantum transactions — core/types/tx_pq.go, core/pqkeys
+
+      + core/types/tx_pq.go, tx_pq_test.go           transaction type 5
+      + core/pqkeys/pqkeys.go, pqkeys_test.go        Key Registry rules
+      + core/pqkeys/WindpayKeyRegistry.sol           Key Registry source
+      + core/systemcontracts/windpay_pqlock.go, windpay_pqlock_code.hex
+      + cmd/pqtx                                     key generation and sending tool
+        core/types/transaction.go, transaction_signing.go, transaction_marshalling.go, receipt.go
+        core/state_transition.go, core/txpool/validation.go, core/txpool/errors.go
+        core/vm/contracts.go                         ecrecover rule for locked accounts
+        consensus/parlia/parlia.go                   a type-5 tx is never a system tx
+        internal/ethapi/api.go                       pqAlg, pqPublicKey, pqSignature in RPC output
+        params/config.go, params/protocol_params.go  windpayPQBlock, windpayPQLockBlock, WindpayPQSigByteGas
+        go.mod, go.sum                               github.com/cloudflare/circl
+
+Type `0x05` is a typed transaction signed with **ML-DSA** (NIST FIPS 204):
+ML-DSA-44 (`alg 1`) or ML-DSA-65 (`alg 2`). It carries `from`, `alg`, the
+public key and the signature instead of `v`, `r` and `s`. The signature is over
+`keccak256(0x05 || rlp(all fields except the signature))`, with the FIPS 204
+context string `windpay-tx-v1`. A new ML-DSA wallet's address is
+`keccak256(alg || publicKey)[12:]`. The public key and signature bytes cost
+**2 gas each**.
+
+At `windpayPQLockBlock` the Key Registry is installed at `0x…5000`. An existing
+account calls `propose(alg, publicKey)`, then sends one type-5 transaction signed
+with that key. The node then activates the key, and from that block the account is
+**locked**. Its ECDSA transactions are refused, and `ecrecover` returns nothing
+for its address. The node is the only writer of the active-key mapping.
+
+Documentation: https://explorer.windpay.org/docs/quantum-safe/overview
+
+## 8. Syncing a new node from genesis — consensus/misc/eip1559, consensus/clique, consensus/parlia
+
+Two bugs stopped a new node from syncing mainnet from block 0. Nodes that
+already held the chain were not affected.
+
+      + consensus/misc/eip1559/windpay_clique_test.go
+        consensus/misc/eip1559/eip1559.go   CalcBaseFee(): Clique-era blocks use the EIP-1559 rule
+        consensus/clique/clique.go          VerifyHeaderWithParents (new)
+        consensus/parlia/parlia.go          verifyHeader(): passes the batch parents to Clique
+
+- **Base fee.** `CalcBaseFee` returned 0 for every block on a Parlia chain.
+  Blocks 1 to 817,033 were made under Clique and carry a normal EIP-1559 base
+  fee, so block 1 was rejected with `invalid baseFee`. Blocks before
+  `WindpayForkBlock` now use the EIP-1559 formula. Blocks from the fork on are
+  unchanged (0).
+- **Header batches.** Clique-era headers were verified without the earlier
+  headers of the same batch, so the third header of every batch failed with
+  `unknown ancestor`.
+
+Neither change alters any rule for a block at or after 817,034, so a node with
+this fix agrees with nodes without it on every block they produce.
+
+New nodes must use `--syncmode=snap`; see the README.
+
+## What was deliberately NOT renamed, and why
+
+### The wire protocol name
+
+    eth/protocols/windpay/protocol.go:  const ProtocolName = "bsc"
+
+This string is exchanged between peers to agree they speak the same protocol. A
+node built with a different value cannot peer with the running validators, which
+would halt the chain. The package was renamed; this one string was not.
+
+### StakeHub ABI identifiers
+
+An earlier version of this note claimed three names could not be renamed:
+
+    consensus/parlia/abi.go:  PooledBNB, minSelfDelegationBNB, minDelegationBNBChange
+
+That was wrong, and they have since been renamed to the Wind spellings. Parlia
+packs exactly fourteen methods through this ABI:
+
+    addNodeIDs            getValidatorElectionInfo   maxElectedValidators
+    deposit               getValidators              removeNodeIDs
+    distributeFinalityReward   init                  slash
+    getMiningValidators   initialize                 updateValidatorSetV2
+    getNodeIDs
+    getTurnLength
+
+Those fourteen must match the deployed system contracts and must not change.
+None of the three names above is among them.
+
+### Upstream URLs
+
+References to `github.com/bnb-chain/...` are left intact. They point at real
+upstream repositories and are required attribution under GPL-3.0.
+
+### Words that merely contain the letters "bsc"
+
+These are not BSC references:
+
+    Subscribe, Subscription, unsubscribe   su-bscr-ibe
+    subscoping                             su-bsc-oping
+    BlobSchedule, BlobScheduleConfig       Blob-Sc-hedule
+    dbscheme                               d-bsc-heme
+    vbscript                               v-bsc-ript
+    bsCount                                bs-Count
+    BscScan                                a real external product
+
+### Files holding encoded data, not text
+
+    core/genesis_alloc.go              encoded genesis allocation blobs
+    crypto/secp256k1/.../wycheproof/   crypto test vectors
+    crypto/keccak/testdata/            compressed test data
+    graphql/.../*.min.js, *.min.css    minified third-party bundles
+    signer/fourbyte/4byte.json         third-party signature database
+
+Editing these would corrupt them.
+
+## Verification
+
+This source is the exact source of the image the mainnet nodes run
+(`windpay/node:mainnet-fv2`). No file in it changed after that image was built. Built from
+this repository with `docker build .`, a node initialises
+`config/genesis.json` to the same genesis hash as the live chain, and it reports
+every fork in the schedule above.
+
+The tests for each rule are part of the tree:
+
+    go test ./core/permissioning/ ./core/pqkeys/ ./core/wnsguard/
+    go test ./core/types/ -run PQ
+    go test ./core/ -run 'Blocklist|FreezeV2'
+
+A static build needs `g++` and `CGO_CFLAGS="-O -D__BLST_PORTABLE__"`; see the
+Dockerfile.
+
+## Rebuilding the image from this source
+
+    docker build -t windpay/node:local .
+
+`Dockerfile.windpay` builds the same binary into the image layout the production
+nodes use (root, `ENTRYPOINT ["geth"]`, no entrypoint script).
